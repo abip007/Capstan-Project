@@ -50,7 +50,7 @@ The application code comes from
 | `.github/workflows/ci.yml` | CI pipeline |
 | `sonarqube/` | SonarQube server (Compose) and project/Quality Gate setup script |
 | `scripts/` | `create-secrets.sh`, `smoke-test.sh`, `verify-k8s.sh`, `gitops-rollback.sh` |
-| `docs/` | [RUNBOOK.md](docs/RUNBOOK.md) (all 13 steps), [sonarqube.md](docs/sonarqube.md) |
+| `docs/` | [NEXT-STEPS.md](docs/NEXT-STEPS.md) (do-this-now checklist), [RUNBOOK.md](docs/RUNBOOK.md) (all 13 steps), [sonarqube.md](docs/sonarqube.md) |
 | `evidence/` | Deployment evidence and its [checklist](evidence/README.md) |
 
 ## Quick start: Docker Compose
