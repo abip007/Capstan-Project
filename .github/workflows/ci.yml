@@ -1,0 +1,287 @@
+# Capstan CI: test -> SonarQube analysis + Quality Gate -> build & push images
+# -> update image tags in gitops/ (Argo CD deploys from there).
+#
+# The pipeline never talks to the cluster: no kubeconfig, no kubectl.
+#
+# Repository settings (Settings > Secrets and variables > Actions):
+#   secrets:   SONAR_TOKEN       SonarQube token (My Account > Security)
+#              SONAR_HOST_URL    e.g. http://<sonarqube-host>:9000
+#              DOCKERHUB_TOKEN   Docker Hub access token (Read & Write)
+#   variables: DOCKERHUB_USERNAME
+# Settings > Actions > General > Workflow permissions: "Read and write" is not
+# needed; the update-gitops job asks for contents: write itself.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    # Commits that only touch deployment config/docs do not rebuild images.
+    # (CI's own tag bumps under gitops/ therefore never loop.)
+    paths-ignore:
+      - "gitops/**"
+      - "argocd/**"
+      - "docs/**"
+      - "evidence/**"
+      - "sonarqube/**"
+      - "**/*.md"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# One main-branch run at a time, so tag bumps land in order.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: docker.io
+  BACKEND_IMAGE: docker.io/${{ vars.DOCKERHUB_USERNAME }}/capstan-backend
+  FRONTEND_IMAGE: docker.io/${{ vars.DOCKERHUB_USERNAME }}/capstan-frontend
+
+jobs:
+  # ---------------------------------------------------------------- tests
+  backend-test:
+    name: Backend tests (Django)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: results
+          POSTGRES_USER: results
+          POSTGRES_PASSWORD: ci-throwaway-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U results -d results"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Throwaway values for the ephemeral CI database — not real credentials.
+      DJANGO_SECRET_KEY: ci-only-insecure-key
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: results
+      POSTGRES_USER: results
+      POSTGRES_PASSWORD: ci-throwaway-password
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Django system check
+        run: python manage.py check
+      - name: No missing migrations
+        run: python manage.py makemigrations --check --dry-run
+      - name: Unit tests with coverage
+        run: |
+          coverage run manage.py test --verbosity 2
+          coverage report
+          coverage xml -o coverage.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          retention-days: 7
+
+  frontend-test:
+    name: Frontend tests (React)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Unit tests with coverage
+        run: npm run test:coverage
+      - name: Production build
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/lcov.info
+          retention-days: 7
+
+  manifests:
+    name: Validate Kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render with kustomize and validate schemas
+        run: |
+          kubectl kustomize gitops > rendered.yaml
+          docker run --rm -v "$PWD:/w" -w /w ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary rendered.yaml
+
+  # ---------------------------------------------------------------- SonarQube
+  sonarqube:
+    name: SonarQube analysis + Quality Gate
+    needs: [backend-test, frontend-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: SonarQube needs it for new-code detection and blame
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+
+      # sonar.qualitygate.wait=true makes the scanner poll SonarQube until the
+      # analysis is processed and FAIL the step if the Quality Gate is red.
+      - name: Scan backend
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        with:
+          projectBaseDir: backend
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
+            -Dsonar.projectVersion=${{ github.run_number }}
+
+      # Runs even when the backend gate failed, so both results are visible.
+      - name: Scan frontend
+        if: ${{ !cancelled() }}
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        with:
+          projectBaseDir: frontend
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
+            -Dsonar.projectVersion=${{ github.run_number }}
+
+      - name: Quality Gate summary
+        if: ${{ !cancelled() }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          {
+            echo "### SonarQube Quality Gate"
+            echo "| Project | Status |"
+            echo "|---|---|"
+            for p in capstan-backend capstan-frontend; do
+              s=$(curl -fsS -u "$SONAR_TOKEN:" "$SONAR_HOST_URL/api/qualitygates/project_status?projectKey=$p" \
+                  | sed -n 's/.*"projectStatus":{"status":"\([A-Z_]*\)".*/\1/p')
+              echo "| [$p]($SONAR_HOST_URL/dashboard?id=$p) | ${s:-unknown} |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------- images
+  # Only after BOTH quality gates passed (needs: sonarqube) and only for main.
+  build-push:
+    name: Build & push images
+    needs: [sonarqube, manifests]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute a unique image tag
+        id: tag
+        # <run number>-<short sha>: unique, ordered and traceable to the commit.
+        run: echo "tag=${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: |
+            ${{ env.BACKEND_IMAGE }}:${{ steps.tag.outputs.tag }}
+            ${{ env.BACKEND_IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: true
+          tags: |
+            ${{ env.FRONTEND_IMAGE }}:${{ steps.tag.outputs.tag }}
+            ${{ env.FRONTEND_IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+      - name: Summary
+        run: |
+          {
+            echo "### Published images"
+            echo "- \`${BACKEND_IMAGE}:${{ steps.tag.outputs.tag }}\`"
+            echo "- \`${FRONTEND_IMAGE}:${{ steps.tag.outputs.tag }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------- GitOps
+  update-gitops:
+    name: Update image tags in gitops/
+    needs: build-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # push the tag-bump commit with the built-in GITHUB_TOKEN
+    env:
+      TAG: ${{ needs.build-push.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: imranismail/setup-kustomize@v2
+      - name: Set image tags
+        working-directory: gitops
+        run: |
+          kustomize edit set image \
+            "capstan-backend=${BACKEND_IMAGE}:${TAG}" \
+            "capstan-frontend=${FRONTEND_IMAGE}:${TAG}"
+          git diff
+      - name: Commit and push
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gitops/kustomization.yaml
+          git commit -m "deploy: capstan ${TAG} [skip ci]" \
+                     -m "Images built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
+          for _ in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && break
+            sleep 5
+          done
+          echo "### GitOps" >> "$GITHUB_STEP_SUMMARY"
+          echo "gitops/kustomization.yaml now points at tag \`${TAG}\` — Argo CD will sync it." >> "$GITHUB_STEP_SUMMARY"

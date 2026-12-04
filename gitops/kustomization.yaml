@@ -1,0 +1,24 @@
+# GitOps source of truth, watched by the Argo CD Application in
+# argocd/application.yaml. CI updates ONLY the image tags below (via
+# `kustomize edit set image`) and commits the change — it never runs kubectl.
+# Roll back by reverting that commit.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: capstan
+
+resources:
+  - configmap.yaml
+  - postgres.yaml
+  - redis.yaml
+  - migrate-job.yaml
+  - backend.yaml
+  - frontend.yaml
+
+images:
+  - name: capstan-backend
+    newName: docker.io/abip007/capstan-backend
+    newTag: initial
+  - name: capstan-frontend
+    newName: docker.io/abip007/capstan-frontend
+    newTag: initial

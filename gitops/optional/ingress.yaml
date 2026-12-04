@@ -1,0 +1,27 @@
+# OPTIONAL — not part of kustomization.yaml, so Argo CD does not apply it.
+# Use it when the cluster has an ingress controller (e.g. ingress-nginx):
+#   kubectl apply -n capstan -f gitops/optional/ingress.yaml
+# or add "optional/ingress.yaml" to the resources list in kustomization.yaml.
+# Replace the host (nip.io maps <ip>.nip.io to <ip>) with your own.
+# Also add http://<host> to DJANGO_CSRF_TRUSTED_ORIGINS in configmap.yaml.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: capstan
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: capstan.127.0.0.1.nip.io
+      http:
+        paths:
+          # Everything goes to the frontend; its nginx proxies /api to Django,
+          # exactly as in Docker Compose.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

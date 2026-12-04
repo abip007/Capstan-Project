@@ -1,0 +1,21 @@
+# Non-sensitive settings for the backend (and POSTGRES_DB for PostgreSQL).
+# Credentials and the Django secret key are in Secrets created out-of-band by
+# scripts/create-secrets.sh, so no credential value is ever stored in Git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  labels:
+    app.kubernetes.io/part-of: capstan
+data:
+  POSTGRES_DB: results
+  # Headless Service DNS names (nginx/psycopg/redis-py resolve the full name).
+  POSTGRES_HOST: postgres.capstan.svc.cluster.local
+  POSTGRES_PORT: "5432"
+  REDIS_URL: redis://redis.capstan.svc.cluster.local:6379/0
+  RESULT_CACHE_TTL: "300"
+  DJANGO_DEBUG: "false"
+  DJANGO_ALLOWED_HOSTS: "*"
+  # Origins the Django admin is used from (port-forward and NodePort).
+  DJANGO_CSRF_TRUSTED_ORIGINS: "http://localhost:8080,http://localhost:30080"
+  LOG_LEVEL: INFO

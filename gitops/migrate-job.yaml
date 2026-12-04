@@ -1,0 +1,47 @@
+# Runs Django migrations and creates the teacher account (entrypoint.sh with
+# RUN_MIGRATIONS=true), then exits.
+#
+# Argo CD Sync hook in wave 1: it runs on every sync, after the wave-0
+# resources (ConfigMap, PostgreSQL, Redis) are healthy and before the backend
+# Deployment (wave 2) is rolled out — so a new image's migrations are applied
+# before its code serves traffic. The previous Job is deleted before the new
+# one is created (BeforeHookCreation).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backend-migrate
+  labels:
+    app.kubernetes.io/name: backend-migrate
+    app.kubernetes.io/part-of: capstan
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend-migrate
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: capstan-backend   # name and tag set by kustomization.yaml
+          args: ["echo", "Migrations applied and teacher account ensured."]
+          env:
+            - name: RUN_MIGRATIONS
+              value: "true"
+          envFrom:
+            - configMapRef:
+                name: app-config
+            - secretRef:
+                name: postgres-credentials
+            - secretRef:
+                name: django-secrets
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 300Mi

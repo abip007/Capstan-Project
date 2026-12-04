@@ -1,0 +1,82 @@
+# Django + gunicorn — application tier. Internal ClusterIP Service only;
+# browsers reach it through the frontend's nginx proxy (/api, /admin, /static).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: capstan
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+        app.kubernetes.io/part-of: capstan
+    spec:
+      containers:
+        - name: backend
+          image: capstan-backend   # name and tag set by kustomization.yaml
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: RUN_MIGRATIONS   # the backend-migrate Job does this
+              value: "false"
+          envFrom:
+            - configMapRef:
+                name: app-config
+            - secretRef:
+                name: postgres-credentials
+            - secretRef:
+                name: django-secrets
+          resources:
+            requests:
+              cpu: 50m
+              memory: 180Mi
+            limits:
+              memory: 400Mi
+          # Ready only when Django can reach BOTH PostgreSQL and Redis.
+          readinessProbe:
+            httpGet:
+              path: /api/health/
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Liveness only checks gunicorn is listening, so a database outage
+          # takes pods out of the Service instead of restart-looping them.
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: capstan
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

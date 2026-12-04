@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+staticfiles/
+docker-compose.yml
+Dockerfile
+.dockerignore
+.coverage
+coverage.xml
+.scannerwork/
+sonar-project.properties

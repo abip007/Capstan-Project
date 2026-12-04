@@ -1,0 +1,12 @@
+[run]
+source = .
+relative_files = True
+omit =
+    */migrations/*
+    */tests.py
+    manage.py
+    config/wsgi.py
+    staticfiles/*
+
+[report]
+show_missing = True

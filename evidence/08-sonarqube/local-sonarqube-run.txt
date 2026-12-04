@@ -1,0 +1,21 @@
+Local SonarQube 26.12.0.136340 dry run, 2026-12-04T10:15:11Z
+(Pre-flight check of sonar-project.properties + Quality Gates. Replace with screenshots from the CI SonarQube instance.)
+
+== capstan-backend
+gate:     capstan-gate
+status:   OK
+measures: coverage=95.6 bugs=0 duplicated_lines_density=0.0 code_smells=0 ncloc=297 vulnerabilities=0 security_hotspots=0 
+
+== capstan-frontend
+gate:     capstan-gate
+status:   OK
+measures: coverage=99.4 bugs=0 duplicated_lines_density=0.0 code_smells=0 ncloc=332 vulnerabilities=0 security_hotspots=0 
+
+== Failed gate demo (capstan-strict assigned to capstan-backend, overall coverage must be 100%)
+ERROR QUALITY GATE STATUS: FAILED - View details on http://<sonarqube>/dashboard?id=capstan-backend
+INFO  EXECUTION FAILURE
+scanner exit code: 3   -> the CI 'Scan backend' step fails, so build-push and update-gitops are skipped
+
+== Analysis history (capstan-backend)
+"date":"2026-12-04T10:12:26+0000"	"name":"Passed"	"description":""
+"date":"2026-12-04T10:01:21+0000"	"name":"Failed"	"description":"Coverage \u003c 100"

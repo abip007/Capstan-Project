@@ -1,0 +1,78 @@
+# React + nginx — presentation tier. nginx serves the SPA and proxies /api,
+# /admin and /static to the backend Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/part-of: capstan
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+        app.kubernetes.io/part-of: capstan
+    spec:
+      containers:
+        - name: frontend
+          image: capstan-frontend   # name and tag set by kustomization.yaml
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            # Fully-qualified: nginx's resolver does not use DNS search domains.
+            # The resolver itself (kube-dns) is read from /etc/resolv.conf.
+            - name: BACKEND_URL
+              value: backend.capstan.svc.cluster.local:8000
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+---
+# Browser access. NodePort works on any cluster (minikube, kind, k3s, kubeadm,
+# EKS with an open node port). Alternatives:
+#   kubectl -n capstan port-forward svc/frontend 8080:80   -> http://localhost:8080
+#   gitops/optional/ingress.yaml if an ingress controller is installed.
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/part-of: capstan
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080

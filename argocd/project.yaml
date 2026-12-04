@@ -1,0 +1,22 @@
+# Argo CD AppProject: limits the capstan Application to this repository and
+# the capstan namespace.
+#   kubectl apply -n argocd -f argocd/project.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: capstan
+  namespace: argocd
+spec:
+  description: Capstan result-publishing app (3-tier, GitOps)
+  sourceRepos:
+    - https://github.com/abip007/Capstan-Project.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: capstan
+  # CreateNamespace=true needs permission to create the Namespace itself.
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

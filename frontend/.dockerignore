@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.env
+docker-compose.yml
+Dockerfile
+.dockerignore
+README.md
+sonar-project.properties
+.scannerwork/

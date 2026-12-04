@@ -1,0 +1,40 @@
+# Argo CD Application for Capstan.
+#   kubectl apply -n argocd -f argocd/application.yaml
+#
+# Argo CD watches gitops/ on main. CI changes the image tags there; Argo CD
+# notices the new commit (polling every ~3 min, or instantly with the GitHub
+# webhook) and syncs. Nothing in CI talks to the cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: capstan
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: capstan
+spec:
+  project: capstan
+  source:
+    repoURL: https://github.com/abip007/Capstan-Project.git
+    targetRevision: main
+    path: gitops
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: capstan
+  revisionHistoryLimit: 10
+  syncPolicy:
+    automated:
+      prune: true      # resources removed from Git are deleted from the cluster
+      selfHeal: true   # manual changes in the cluster are reverted to Git
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+  # The StatefulSet PVCs come from volumeClaimTemplates (not from Git), so Argo
+  # CD never prunes them. The Secrets are created by scripts/create-secrets.sh
+  # and are likewise left alone.

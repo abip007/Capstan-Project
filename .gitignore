@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+backend/staticfiles/
+.coverage
+coverage.xml
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+
+# SonarScanner
+.scannerwork/
+
+# Secrets — never commit real credentials
+.env
+*.env
+!.env.example
+secrets.env
+!secrets.env.example
+*.pem
+*.key
+kubeconfig*
+
+# Raw evidence before redaction
+evidence/raw/

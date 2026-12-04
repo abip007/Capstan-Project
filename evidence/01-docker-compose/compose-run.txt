@@ -1,0 +1,65 @@
+$ docker compose ps
+SERVICE    IMAGE                    STATUS                    PORTS
+backend    capstan-backend:local    Up 21 minutes (healthy)   0.0.0.0:8000->8000/tcp
+db         postgres:16-alpine       Up 21 minutes (healthy)   5432/tcp
+frontend   capstan-frontend:local   Up 21 minutes (healthy)   0.0.0.0:3000->80/tcp
+redis      redis:7-alpine           Up 21 minutes (healthy)   6379/tcp
+
+$ docker compose exec backend python manage.py showmigrations results
+results
+ [X] 0001_initial
+
+$ scripts/smoke-test.sh http://localhost:3000
+== Smoke test against http://localhost:3000 (2026-12-04T09:49:59Z)
+-- 1. Frontend (nginx) is serving
+  PASS GET /healthz
+  PASS GET / returns the React app
+-- 2. Backend health through the frontend proxy (checks PostgreSQL + Redis)
+     {"status":"ok","database":"ok","redis":"ok"}
+  PASS database ok, redis ok
+-- 3. Teacher login
+  PASS token received (40 chars, value redacted)
+-- 4. Upload sample CSV (sample_results.csv)
+     {"created":0,"updated":9,"students_affected":3,"errors":[]}
+  PASS upload accepted
+-- 5. Look up STU001 twice
+     1st: source=database  name=Alice Rahman  total=255.00
+     2nd: source=cache
+  PASS 1st lookup served from database
+  PASS 2nd lookup served from Redis cache
+-- 6. Unknown student returns 404
+  PASS GET /api/results/NOPE999/ -> 404
+== All checks passed
+
+$ docker compose exec db psql -U <redacted> -d results -c 'select student_id, subject, marks, grade from results_result'
+ student_id |   subject   | marks | grade 
+------------+-------------+-------+-------
+ STU001     | English     | 78.00 | B+
+ STU001     | Mathematics | 92.00 | A+
+ STU001     | Physics     | 85.00 | A
+ STU002     | English     | 88.00 | A
+ STU002     | Mathematics | 67.00 | B
+ STU002     | Physics     | 72.00 | B+
+ STU003     | English     | 84.00 | A
+ STU003     | Mathematics | 95.00 | A+
+ STU003     | Physics     | 91.00 | A+
+(9 rows)
+
+$ docker compose exec redis redis-cli --scan --pattern '*result:*'
+:1:result:STU001
+
+$ docker compose exec redis redis-cli INFO persistence | grep aof_enabled
+aof_enabled:1
+
+$ docker compose logs backend | grep -E 'migrations|Teacher|cache (HIT|MISS)'
+backend-1  | Applying database migrations...
+backend-1  | Teacher account 'teacher' created.
+backend-1  | cache MISS for STU001
+backend-1  | cache HIT for STU001
+backend-1  | cache MISS for NOPE999
+backend-1  | cache MISS for STU001
+backend-1  | cache HIT for STU001
+backend-1  | cache MISS for NOPE999
+backend-1  | cache MISS for STU001
+backend-1  | cache HIT for STU001
+backend-1  | cache MISS for NOPE999
