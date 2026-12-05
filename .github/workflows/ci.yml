@@ -137,7 +137,11 @@ jobs:
   sonarqube:
     name: SonarQube analysis + Quality Gate
     needs: [backend-test, frontend-test]
-    runs-on: ubuntu-latest
+    # SonarQube runs locally (sonarqube/docker-compose.yml), so this job runs on
+    # the self-hosted runner container next to it. Fork PRs never reach that
+    # runner: untrusted code must not run on the local machine.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, capstan-sonar]
     steps:
       - uses: actions/checkout@v4
         with:

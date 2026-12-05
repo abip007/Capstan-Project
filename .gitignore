@@ -24,6 +24,7 @@ secrets.env
 *.pem
 *.key
 kubeconfig*
+Claude.md
 
 # Raw evidence before redaction
 evidence/raw/

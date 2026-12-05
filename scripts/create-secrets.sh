@@ -48,6 +48,8 @@ kubectl -n "$NAMESPACE" create secret generic django-secrets \
   --dry-run=client -o yaml | kubectl apply -f -
 
 # Show key names only, never values.
-kubectl -n "$NAMESPACE" get secret postgres-credentials django-secrets \
-  -o custom-columns='NAME:.metadata.name,KEYS:.data' | sed -E 's/:[^ ,\]]+/:<redacted>/g'
+for s in postgres-credentials django-secrets; do
+  kubectl -n "$NAMESPACE" get secret "$s" \
+    -o go-template='{{.metadata.name}}: {{range $k, $v := .data}}{{$k}}=<redacted> {{end}}{{"\n"}}'
+done
 echo "Done. Note: changing the PostgreSQL password later does not change it inside an existing database."

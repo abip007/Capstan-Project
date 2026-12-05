@@ -1,244 +1,309 @@
-# What to do now: step by step
+# Step-by-step: complete the assignment (local Kubernetes)
 
-Do these in order. Run every command in **Git Bash**, from the repo folder
-`E:\devops\capstanproject\capstan`, unless the step says otherwise.
+Follow the assignment's 13 steps in order. Run every command in **Git Bash** from
+`C:\DevOps\Capstan-Project`. 📸 marks a screenshot; save it to the path given.
 
-Recommended setup (cheapest and simplest):
+**Already set up on this PC:**
 
-| Piece | Where |
-|-------|-------|
-| Kubernetes cluster | Docker Desktop's built-in Kubernetes (free, on your PC) |
-| SonarQube | a small AWS EC2 VM, because GitHub's runners must reach it over the internet |
-| Images | Docker Hub |
+| Piece | State | Where the credentials are (gitignored) |
+|-------|-------|-----------------------------------|
+| Kubernetes | Docker Desktop, context `docker-desktop`, StorageClass `standard` | — |
+| Namespace + Secrets | `capstan` namespace, `postgres-credentials`, `django-secrets` | `secrets.env` (K8s teacher password) |
+| Argo CD | installed, Application `capstan` registered | `kubectl -n argocd get secret argocd-initial-admin-secret ...` |
+| SonarQube | http://localhost:9000, projects and Quality Gates created | `sonarqube/.env` (admin password, setup token, CI token) |
 
-> **Rule:** CI commits to `main` (the tag bumps). Always run `git pull` before you push.
+Show a password from these files when you need it:
+`grep DJANGO_SUPERUSER_PASSWORD secrets.env`. **Never capture a password or token in a screenshot.**
 
 ---
 
-## Step 1: Take the Docker Compose screenshots (the stack is still running)
+## Step 1: Run the full application with Docker Compose
 
-1. Find your teacher password: open `capstan/.env` and copy the value of `DJANGO_SUPERUSER_PASSWORD`.
-2. Open http://localhost:3000 in a browser and take these screenshots:
-   - `evidence/01-docker-compose/browser-home.png`: the home page.
-   - `browser-health.png`: http://localhost:3000/api/health/ showing `"status":"ok"`.
-   - `browser-login-upload.png`: Teacher Portal, log in as `teacher`, upload
-     `backend/sample_results.csv`, with the "Created/Updated" summary visible.
-   - `browser-lookup-db.png`: Check Result, `STU001`, with the badge showing **served from database**.
-     If it says cache, upload the CSV again first; uploading clears the cache.
-   - `browser-lookup-cache.png`: search `STU001` again, with the badge showing **served from cache**.
-3. Take a screenshot of the terminal output of `docker compose ps`.
-4. Stop the stack to free memory: `docker compose down`. This keeps the data volumes.
-
-## Step 2: Docker Hub token
-
-1. Log in at https://hub.docker.com and note your **username**.
-2. Go to **Account settings → Personal access tokens → Generate new token**. Name it
-   `capstan-ci`, give it **Read & Write** access, and copy the token.
-3. If your username is not `abip007`, edit `gitops/kustomization.yaml` and replace `abip007`
-   in both `newName:` lines. This is optional, because CI overwrites them on its first run.
-
-## Step 3: SonarQube on an EC2 VM
-
-1. In the AWS Console, go to **EC2 → Launch instance**:
-   - AMI: **Ubuntu 24.04**. Type: **t3.medium** (4 GB RAM is the minimum). Disk: **20 GB**.
-   - Security group inbound rules: **SSH 22** from *My IP*, and **Custom TCP 9000** from
-     `0.0.0.0/0`. GitHub runner IPs change, so port 9000 has to be open to everyone.
-2. SSH in and install Docker:
+1. Create the Compose env file and set the three `change-me` values:
    ```bash
-   ssh -i <key>.pem ubuntu@<EC2-PUBLIC-IP>
-   curl -fsSL https://get.docker.com | sudo sh
-   sudo usermod -aG docker ubuntu && exit        # log out and back in
-   ssh -i <key>.pem ubuntu@<EC2-PUBLIC-IP>
+   cp .env.example .env
+   openssl rand -hex 32          # paste this as DJANGO_SECRET_KEY
+   notepad .env                  # also set POSTGRES_PASSWORD and DJANGO_SUPERUSER_PASSWORD
    ```
-3. Start SonarQube:
+2. Build and start all four services:
    ```bash
-   echo "vm.max_map_count=524288" | sudo tee /etc/sysctl.d/99-sonarqube.conf && sudo sysctl --system
-   git clone https://github.com/abip007/Capstan-Project.git && cd Capstan-Project/sonarqube
-   echo "SONAR_DB_PASSWORD=$(openssl rand -hex 16)" > .env
-   docker compose up -d
-   curl -s localhost:9000/api/system/status       # repeat until "status":"UP" (1–3 min)
+   docker compose up -d --build
+   docker compose ps                                  # db, redis healthy; backend, frontend Up
    ```
-4. In your browser, open `http://<EC2-PUBLIC-IP>:9000`, log in as `admin` / `admin`, and set a
-   new password.
-5. Create an admin token: click the avatar, then **My Account → Security**. Name it `setup`,
-   type **User token**, then **Generate** and copy it.
-6. Still on the VM, create the projects and Quality Gates:
+   📸 `evidence/01-docker-compose/compose-ps.png`: the `docker compose ps` output
+3. Check that the migrations ran and the teacher account exists. The backend entrypoint does both on first start:
    ```bash
-   cd ~/Capstan-Project
-   SONAR_HOST_URL=http://localhost:9000 SONAR_ADMIN_TOKEN=<setup-token> bash sonarqube/setup-projects.sh
+   docker compose logs backend | grep -E "Applying|migrations|Teacher account"
+   docker compose exec backend python manage.py showmigrations results
    ```
-7. Create the CI token in the same place (**My Account → Security**). Name it `github-ci`, type
-   **Global Analysis Token**, then copy it.
+   📸 `evidence/01-docker-compose/migrations-teacher.png`
+4. In the browser, open http://localhost:3000:
+   - 📸 `browser-home.png`: the home page
+   - 📸 `browser-health.png`: http://localhost:3000/api/health/ showing `"status":"ok","database":"ok","redis":"ok"`
+   - **Teacher Portal**: log in as `teacher` with the password from `.env`, then upload
+     `backend/sample_results.csv`. 📸 `browser-login-upload.png` (Created/Updated summary)
+   - **Check Result**: search `STU001`. 📸 `browser-lookup-db.png` (badge: *served from database*)
+   - Search `STU001` again. 📸 `browser-lookup-cache.png` (badge: *served from cache*)
+5. Optionally, run the scripted end-to-end test:
+   ```bash
+   set -a; . ./.env; set +a
+   TEACHER_PASSWORD=$DJANGO_SUPERUSER_PASSWORD bash scripts/smoke-test.sh | tee evidence/01-docker-compose/smoke-test.txt
+   ```
+6. Stop Compose to free memory for the cluster. The data volumes are kept:
+   `docker compose down`
 
-## Step 4: GitHub secrets and variable
+## Step 2: Review the project and prepare the cluster
 
-Go to https://github.com/abip007/Capstan-Project, then **Settings → Secrets and variables → Actions**.
+The namespace and storage check are already done (`evidence/02-cluster/prepare.txt`).
+Capture them:
+```bash
+kubectl config current-context        # docker-desktop
+kubectl get nodes -o wide             # 1 node Ready
+kubectl get namespace capstan --show-labels
+kubectl get storageclass              # standard (default): persistent storage available
+```
+📸 `evidence/02-cluster/cluster-ready.png`
+
+For the review part, see [README.md](../README.md), `backend/Dockerfile`, `frontend/Dockerfile`,
+`docker-compose.yml` and `gitops/`. The original repo's `k8s/` folder was replaced by `gitops/`.
+
+## Step 3: Build and publish the images (done by CI)
+
+CI builds both images, tags them `<run-number>-<git-sha>` (unique, so they support tracking
+and rollback), and pushes them to Docker Hub. CI first needs credentials and the SonarQube
+runner, so set those up now. This is also the setup for steps 8 and 9.
+
+**3a. Docker Hub token.** At https://hub.docker.com go to **Account settings → Personal access
+tokens → Generate new token**. Name it `capstan-ci`, give it **Read & Write** access, and copy it.
+
+**3b. GitHub secrets.** In https://github.com/abip007/Capstan-Project go to
+**Settings → Secrets and variables → Actions**:
 
 | Tab | Name | Value |
 |-----|------|-------|
-| Secrets | `SONAR_HOST_URL` | `http://<EC2-PUBLIC-IP>:9000` |
-| Secrets | `SONAR_TOKEN` | the `github-ci` token |
+| Secrets | `SONAR_HOST_URL` | `http://sonarqube:9000` |
+| Secrets | `SONAR_TOKEN` | output of `grep SONAR_CI_TOKEN sonarqube/.env \| cut -d= -f2` |
 | Secrets | `DOCKERHUB_TOKEN` | the Docker Hub token |
 | Variables | `DOCKERHUB_USERNAME` | your Docker Hub username |
 
-## Step 5: First CI run
+📸 `evidence/09-ci/github-secrets.png`: the Secrets list. GitHub shows names only, never values.
 
-1. Go to GitHub, then **Actions → CI → Run workflow → main → Run workflow**.
-2. Wait until all 6 jobs are green. That takes about 5–8 minutes.
-3. Take these screenshots:
-   - `evidence/09-ci/ci-success.png`: the run page with every job green, scrolled down so the
-     summary (Quality Gate OK, published images, GitOps) is visible.
-   - `evidence/08-sonarqube/backend-passed.png` and `frontend-passed.png`: in SonarQube, open
-     each project's dashboard, which should show **Passed**.
-   - `evidence/03-images/dockerhub-tags.png`: Docker Hub showing `capstan-backend` and
-     `capstan-frontend` with a tag like `1-f16986e`.
-4. In GitHub **Code → Commits**, you should now see `deploy: capstan <tag> [skip ci]` by
-   github-actions[bot].
-5. Pull it locally: `git pull`.
+**3c. Repository settings.**
+- **Settings → Actions → General → Workflow permissions**: select **Read and write permissions**, then Save.
+- **Fork pull request workflows**: keep "Require approval", so nobody else's code runs on your PC.
 
-If a job fails, open the log. The usual causes are:
-
-| Error | Cause |
-|-------|-------|
-| `401` / `unauthorized` at Docker login | wrong token, or the username variable is missing |
-| SonarQube timeout | port 9000 is closed, or the `SONAR_HOST_URL` secret is wrong |
-| `update-gitops` push refused | Settings → Actions → General → Workflow permissions → choose *Read and write* |
-
-## Step 6: Turn on Kubernetes in Docker Desktop
-
-1. Go to **Docker Desktop → Settings → Kubernetes → Enable Kubernetes**, then **Apply & restart**.
-   Wait for the green "Kubernetes running" status.
-2. Check it:
+**3d. Register the self-hosted runner.** It runs only the SonarQube job, next to your local SonarQube.
+1. Go to **Settings → Actions → Runners → New self-hosted runner**. Copy the token from the
+   `./config.sh --url ... --token XXXXX` line. It is valid for 1 hour.
+2. Start the runner:
    ```bash
-   kubectl config use-context docker-desktop
-   kubectl get nodes                  # 1 node Ready
-   kubectl get storageclass           # "hostpath (default)": persistent storage is available
+   cd sonarqube
+   echo "RUNNER_TOKEN=XXXXX" >> .env
+   docker compose --profile runner up -d
+   docker compose logs -f runner        # wait for "Listening for Jobs", then Ctrl+C
+   cd ..
    ```
+3. Refresh the Runners page: `capstan-local-sonar` should be **Idle**. 📸 `evidence/09-ci/runner-idle.png`
 
-## Step 7: Namespace and Secrets (assignment steps 2 and 4)
+**3e. Push. This starts the first CI run.**
+```bash
+git add -A
+git status                               # must NOT list .env, secrets.env or sonarqube/.env
+git commit -m "ci: local SonarQube with self-hosted runner; fix secret redaction"
+git push origin main
+```
+In **Actions**, wait until all 6 jobs are green (5–10 minutes). Then:
+- 📸 `evidence/03-images/dockerhub-tags.png`: Docker Hub repositories `capstan-backend` and
+  `capstan-frontend` with a tag such as `5-abc1234`
+- 📸 `evidence/03-images/ci-published-images.png`: the run's *Published images* summary
+- Pull the tag-bump commit that CI made: `git pull`
+
+If something fails:
+
+| Symptom | Fix |
+|---------|-----|
+| SonarQube job stuck on "Waiting for a runner" | the runner is not running: `cd sonarqube && docker compose --profile runner up -d` |
+| SonarQube step can't connect | `SONAR_HOST_URL` must be exactly `http://sonarqube:9000`; check SonarQube with `curl localhost:9000/api/system/status` |
+| `401 unauthorized` at Docker login | wrong `DOCKERHUB_TOKEN`, or the `DOCKERHUB_USERNAME` variable is missing |
+| `update-gitops` push refused | step 3c: Read and write permissions |
+
+## Step 4: Application configuration (ConfigMap and Secrets)
+
+- Non-sensitive settings go in the ConfigMap `app-config` ([gitops/configmap.yaml](../gitops/configmap.yaml), in Git).
+- Credentials go in the Secrets `postgres-credentials` and `django-secrets`, which
+  `scripts/create-secrets.sh` creates from `secrets.env`. They are **not** in Git.
 
 ```bash
-cp secrets.env.example secrets.env
-notepad secrets.env                   # replace every change-me; remember the teacher password
-mkdir -p evidence/02-cluster evidence/03-images evidence/04-config evidence/08-sonarqube evidence/09-ci evidence/10-argocd evidence/12-gitops-flow
-bash scripts/create-secrets.sh | tee evidence/02-cluster/prepare.txt
+{ kubectl -n capstan describe configmap app-config
+  kubectl -n capstan describe secret postgres-credentials django-secrets; } | tee evidence/04-config/config.txt
+git check-ignore -v .env secrets.env sonarqube/.env      # proves they are gitignored
 ```
+`describe secret` shows sizes only, never values. 📸 `evidence/04-config/config.png`
 
-## Step 8: Install Argo CD and create the Application (step 10)
+## Step 5: PostgreSQL and Redis (StatefulSets)
+
+These are already running (deployed by Argo CD).
+```bash
+kubectl -n capstan get statefulset,pods -l 'app.kubernetes.io/name in (postgres,redis)'
+kubectl -n capstan get svc postgres redis        # CLUSTER-IP "None" = headless, no external port
+kubectl -n capstan get pvc                       # data-postgres-0, data-redis-0: Bound
+kubectl -n capstan exec redis-0 -- redis-cli CONFIG GET appendonly   # yes = persistence on
+```
+📸 `evidence/05-data/statefulsets.png`
+
+## Step 6: Django backend
+
+After the first CI run, Argo CD deploys the migration Job, then the backend.
+```bash
+kubectl -n capstan get deploy backend; kubectl -n capstan get svc backend    # ClusterIP (internal)
+kubectl -n capstan get jobs
+kubectl -n capstan logs job/backend-migrate      # migrations applied + "Teacher account ... created"
+kubectl -n capstan describe deploy backend | grep -E "Readiness|POSTGRES_HOST|REDIS_URL" -A1
+kubectl -n capstan get configmap app-config -o jsonpath='{.data.POSTGRES_HOST}{"\n"}{.data.REDIS_URL}{"\n"}'
+```
+📸 `evidence/06-backend/backend.png`
+
+> **If the backend never appears:** before CI ran, Argo CD tried to start the migration Job
+> with the placeholder tag `initial`, and that sync can get stuck on it. In the Argo CD UI
+> (step 10), open the **capstan** app and click **Terminate** on the running operation, then
+> **Sync → Synchronize**. Or run
+> `kubectl -n capstan delete job -l app.kubernetes.io/name=backend-migrate` and click **Sync**.
+
+## Step 7: Frontend
 
 ```bash
-bash argocd/install.sh
+kubectl -n capstan get deploy frontend; kubectl -n capstan get svc frontend
+kubectl -n capstan port-forward svc/frontend 8080:80       # keep this terminal open
 ```
+Open **http://localhost:8080**. Docker Desktop's kind-based cluster does not publish NodePort
+30080 to Windows, so use the port-forward. nginx proxies `/api` to
+`backend.capstan.svc.cluster.local:8000`.
+📸 `evidence/07-frontend/browser-home.png`
 
-1. In a **second** Git Bash window, keep this running:
-   `kubectl -n argocd port-forward svc/argocd-server 8443:443`
-2. Get the admin password:
+## Step 8: SonarQube
+
+1. Open http://localhost:9000 and log in as `admin` (the password is in
+   `grep SONAR_ADMIN_PASSWORD sonarqube/.env`).
+2. Screenshots:
+   - 📸 `evidence/08-sonarqube/projects.png`: **Projects** page, both projects **Passed**
+   - 📸 `backend-passed.png` and `frontend-passed.png`: each project's overview (coverage, issues)
+   - 📸 `quality-gate.png`: **Quality Gates → capstan-gate** with its conditions
+   - 📸 `ci-gate-log.png`: in the CI run, *SonarQube analysis → Scan backend* log showing
+     `QUALITY GATE STATUS: PASSED`
+3. Tokens are stored securely: `SONAR_TOKEN` exists only as a GitHub secret (screenshot from 3b),
+   and the local copy is in gitignored `sonarqube/.env`.
+
+The gate blocks publishing because `build-push` has `needs: [sonarqube, ...]`. A red gate fails
+the scan step, so the images are never built. Step 12 demonstrates this.
+
+## Step 9: CI pipeline (GitHub Actions)
+
+Pipeline: [.github/workflows/ci.yml](../.github/workflows/ci.yml). It runs on every push to `main`:
+checkout → backend tests (real PostgreSQL + Redis) + frontend tests → SonarQube scan + Quality
+Gate → build, tag and push images → `kustomize edit set image` → commit to `gitops/`.
+
+- 📸 `evidence/09-ci/ci-success.png`: the run page with all jobs green (the graph)
+- 📸 `evidence/09-ci/ci-summary.png`: the summary below it (Quality Gate table, images, GitOps)
+- 📸 `evidence/09-ci/gitops-commit.png`: **Code → Commits** showing
+  `deploy: capstan <tag> [skip ci]` by github-actions[bot]
+
+## Step 10: Argo CD continuous delivery
+
+1. Open the UI. Keep this running in a second terminal:
+   ```bash
+   kubectl -n argocd port-forward svc/argocd-server 8443:443
+   ```
+   Get the password:
    `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo`
-3. Open https://localhost:8443, accept the certificate warning, and log in as `admin`.
-4. Wait until the **capstan** app shows **Synced** and **Healthy**. That takes 1–3 minutes.
-   Then:
+   Then open https://localhost:8443, accept the certificate warning, and log in as `admin`.
+2. Wait for **capstan: Synced, Healthy**.
+   - 📸 `evidence/10-argocd/app-synced.png`: the app tree (all resources green)
+   - 📸 `evidence/10-argocd/app-details.png`: **App Details**, showing Auto-sync ✔, Prune ✔, Self-heal ✔
+   - `kubectl -n argocd get application capstan -o wide | tee evidence/10-argocd/app.txt`
+3. Self-heal demo:
    ```bash
-   kubectl -n capstan get pods        # postgres-0, redis-0, 2× backend, 2× frontend Running
-   kubectl -n argocd get application capstan -o wide | tee evidence/10-argocd/app.txt
+   kubectl -n capstan scale deploy/frontend --replicas=5
+   kubectl -n capstan get deploy frontend -w      # Argo CD resets it to 2 within seconds; Ctrl+C
    ```
-5. Take a screenshot: `evidence/10-argocd/app-synced.png`, showing the app tree, plus the
-   *App Details* panel with Auto-sync, Prune and Self-heal enabled.
+   📸 `evidence/10-argocd/self-heal.png`
+4. CI never deploys: the workflow has no kubeconfig. Its only `kubectl` use is
+   `kubectl kustomize` in the manifest-validation job, which renders YAML offline.
 
-## Step 9: Open the app on Kubernetes (step 7)
+## Step 11: Verify behaviour and persistence
 
-Open **http://localhost:30080**. Docker Desktop exposes NodePorts on localhost. Log in with the
-teacher password from `secrets.env`, upload the CSV, and look up `STU001` twice. Save the
-screenshots as `evidence/11-k8s-verification/browser-*.png`.
+1. In the browser at http://localhost:8080 (port-forward from step 7):
+   - `/api/health/` 📸 `evidence/11-k8s-verification/browser-health.png`
+   - Teacher Portal: log in as `teacher` with the password from `grep DJANGO_SUPERUSER_PASSWORD secrets.env`,
+     then upload the CSV. 📸 `browser-upload.png`
+   - `STU001` lookup 📸 `browser-lookup-db.png`, then again 📸 `browser-lookup-cache.png`
+2. Run the full check: readiness, endpoints, PVCs, the app test, and recreating the
+   postgres/redis pods. It writes `evidence/11-k8s-verification/verify-*.txt`.
+   ```bash
+   TEACHER_PASSWORD=$(grep DJANGO_SUPERUSER_PASSWORD secrets.env | cut -d= -f2) LOCAL_PORT=8081 bash scripts/verify-k8s.sh
+   ```
+   📸 `evidence/11-k8s-verification/persistence.png`: the end of the output (PASS lines and pod UIDs changed)
+3. Refresh the browser: STU001 is still there after the pods were recreated.
 
-## Step 10: Verification script (step 11)
+## Step 12: Verify the CI/CD and GitOps workflow
 
-```bash
-TEACHER_PASSWORD='<teacher password from secrets.env>' bash scripts/verify-k8s.sh
-```
-
-The script shows readiness, endpoints and bound PVCs, runs the app test with the cache check,
-then deletes the PostgreSQL and Redis pods and shows that the data is still there. The output
-is saved automatically in `evidence/11-k8s-verification/`.
-
-ConfigMap and Secrets evidence (`describe` shows key names only, never values):
-
-```bash
-{ kubectl -n capstan describe configmap app-config; kubectl -n capstan describe secret postgres-credentials django-secrets; } | tee evidence/04-config/config.txt
-```
-
-## Step 11: Self-heal demo (optional but impressive)
-
-```bash
-kubectl -n capstan scale deploy/frontend --replicas=5
-kubectl -n capstan get deploy frontend -w     # Argo CD puts it back to 2 within seconds
-```
-
-## Step 12: Code change goes through the whole CI/CD path (step 12)
-
+**12a. A code change goes all the way to the cluster**
 ```bash
 git pull
 sed -i 's|<h1>Result Portal</h1>|<h1>Result Portal v2</h1>|' frontend/src/App.jsx
 git commit -am "feat: show v2 in the header" && git push
 ```
+1. Actions: all green and a new tag. 📸 `evidence/12-gitops-flow/ci-v2.png`
+2. A new `deploy: capstan <tag>` commit appears. 📸 `deploy-commit.png`
+3. Argo CD syncs within about 3 minutes (click **Refresh** to speed it up).
+   📸 `argocd-synced-v2.png` (History shows the new revision)
+4. Refresh http://localhost:8080 (restart the port-forward if it dropped). The header says
+   **Result Portal v2**. 📸 `browser-v2.png`
 
-1. Watch Actions. All jobs should go green, with a new tag such as `2-abc1234`.
-2. A new `deploy:` commit appears. Within about 3 minutes Argo CD syncs it. Click **Refresh**
-   in Argo CD to make it faster.
-3. Refresh http://localhost:30080. The header should say **Result Portal v2**.
-4. Save screenshots in `evidence/12-gitops-flow/`: the CI run, the `deploy:` commit, Argo CD
-   **History and rollback**, and the browser showing v2.
-
-## Step 13: A failed Quality Gate blocks publishing (step 12)
-
-Run this on the EC2 VM, or anywhere with the setup token:
-
+**12b. A failed Quality Gate blocks publishing**
 ```bash
-curl -u "<setup-token>:" -X POST "http://<EC2-IP>:9000/api/qualitygates/select" -d gateName=capstan-strict -d projectKey=capstan-backend
-```
-
-On your PC:
-
-```bash
+. sonarqube/.env
+curl -u "$SONAR_ADMIN_TOKEN:" -X POST http://localhost:9000/api/qualitygates/select -d gateName=capstan-strict -d projectKey=capstan-backend
 git pull
 echo "# quality gate demo" >> backend/results/__init__.py
 git commit -am "test: quality gate failure demo" && git push
 ```
-
-1. In Actions, **Scan backend** should be red with `QUALITY GATE STATUS: FAILED`, and
-   **Build & push** and **Update gitops** should be grey (*skipped*).
-2. Docker Hub should have no new tag.
-3. Save the screenshot as `evidence/12-gitops-flow/gate-failed.png`.
+1. Actions: **Scan backend** is red (`QUALITY GATE STATUS: FAILED`), and **Build & push** and
+   **Update image tags** are *skipped*. 📸 `evidence/12-gitops-flow/gate-failed.png`
+2. SonarQube shows capstan-backend **Failed**. 📸 `gate-failed-sonar.png`
+3. Docker Hub has no new tag. 📸 `gate-failed-no-image.png`
 4. Restore the normal gate:
    ```bash
-   curl -u "<setup-token>:" -X POST "http://<EC2-IP>:9000/api/qualitygates/select" -d gateName=capstan-gate -d projectKey=capstan-backend
+   curl -u "$SONAR_ADMIN_TOKEN:" -X POST http://localhost:9000/api/qualitygates/select -d gateName=capstan-gate -d projectKey=capstan-backend
    ```
 
-## Step 14: Rollback through Git (step 12)
-
+**12c. Roll back by reverting Git**
 ```bash
 bash scripts/gitops-rollback.sh | tee evidence/12-gitops-flow/rollback.txt
-kubectl -n capstan get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
 ```
+The script reverts the latest `deploy:` commit (v2) and pushes. Argo CD syncs the previous tags.
+```bash
+kubectl -n capstan get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image | tee -a evidence/12-gitops-flow/rollback.txt
+```
+- The browser shows **Result Portal** without "v2". 📸 `browser-rolled-back.png`
+- Argo CD **History and rollback** shows the revert revision. 📸 `rollback-argocd.png`
 
-After Argo CD syncs, the image tags go back to the previous ones and the browser shows
-**Result Portal** without "v2". Save a screenshot of Argo CD history as
-`evidence/12-gitops-flow/rollback.png`.
+## Step 13: Submit the evidence
 
-## Step 15: Submit (step 13)
-
-1. Open every evidence file and screenshot and check that no passwords, tokens or the Argo CD
-   admin password are visible. Blur them if they are.
-2. Tick the boxes in `evidence/README.md`.
-3. Commit and push. Evidence-only commits do not trigger CI.
+1. Open every file in `evidence/` and check that no password, token or Argo CD password is
+   visible. Blur any that are.
+2. Tick the boxes in [evidence/README.md](../evidence/README.md).
+3. Commit. Evidence-only commits do not trigger CI.
    ```bash
    git pull
    git add evidence && git commit -m "docs: deployment evidence" && git push
    ```
-4. Submit the link: https://github.com/abip007/Capstan-Project
+4. Submit https://github.com/abip007/Capstan-Project. It contains the Compose file, `gitops/`
+   manifests, the CI pipeline, the SonarQube config (`sonarqube/`, `*/sonar-project.properties`),
+   the Argo CD manifests (`argocd/`) and the README.
 
-## Step 16: Clean up (avoid AWS charges)
+## Clean up afterwards
 
-- **Stop** or terminate the EC2 SonarQube VM when you are done.
-- Optionally turn off Kubernetes in Docker Desktop.
-- Remove the local SonarQube left from my test run:
-  `cd sonarqube && docker compose down`
+```bash
+cd sonarqube && docker compose --profile runner down     # SonarQube + runner (data kept)
+```
+Optionally, turn off Kubernetes in Docker Desktop.

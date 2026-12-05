@@ -1,0 +1,12 @@
+== Namespace
+namespace/capstan unchanged
+== Persistent storage
+NAME                 PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE
+hostpath             rancher.io/local-path   Delete          WaitForFirstConsumer   false                  15d
+standard (default)   rancher.io/local-path   Delete          WaitForFirstConsumer   false                  15d
+== Secrets
+secret/postgres-credentials configured
+secret/django-secrets configured
+postgres-credentials: POSTGRES_PASSWORD=<redacted> POSTGRES_USER=<redacted> 
+django-secrets: DJANGO_SECRET_KEY=<redacted> DJANGO_SUPERUSER_EMAIL=<redacted> DJANGO_SUPERUSER_PASSWORD=<redacted> DJANGO_SUPERUSER_USERNAME=<redacted> 
+Done. Note: changing the PostgreSQL password later does not change it inside an existing database.

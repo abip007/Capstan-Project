@@ -44,7 +44,35 @@ services:
     volumes:
       - sonar_db:/var/lib/postgresql/data
 
+  # Self-hosted GitHub Actions runner (Linux container) for the CI "sonarqube"
+  # job, so GitHub can scan against this local server. It reaches SonarQube at
+  # http://sonarqube:9000 on this Compose network: set the GitHub secret
+  # SONAR_HOST_URL to exactly that. Only the SonarQube job runs here; all other
+  # jobs stay on GitHub-hosted runners.
+  #   RUNNER_TOKEN: GitHub > repo Settings > Actions > Runners > New self-hosted
+  #   runner (valid 1 hour; only needed for the first registration, the
+  #   registration is kept in the runner_data volume afterwards).
+  #   docker compose --profile runner up -d
+  runner:
+    image: myoung34/github-runner:ubuntu-noble
+    profiles: ["runner"]
+    restart: unless-stopped
+    depends_on:
+      - sonarqube
+    environment:
+      RUNNER_SCOPE: repo
+      REPO_URL: ${GITHUB_REPO_URL:-https://github.com/abip007/Capstan-Project}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      RUNNER_NAME: capstan-local-sonar
+      LABELS: capstan-sonar
+      RUNNER_WORKDIR: /tmp/runner/work
+      CONFIGURED_ACTIONS_RUNNER_FILES_DIR: /runner/data
+      DISABLE_AUTOMATIC_DEREGISTRATION: "true"
+    volumes:
+      - runner_data:/runner/data
+
 volumes:
+  runner_data:
   sonarqube_data:
   sonarqube_extensions:
   sonarqube_logs:

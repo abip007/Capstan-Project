@@ -24,10 +24,12 @@ curl -s localhost:9000/api/system/status    # wait for "status":"UP"
 Open `http://<host>:9000` and log in as `admin` / `admin`. SonarQube makes you change the
 password on first login.
 
-If SonarQube can only run on your laptop, you have two options. You can register a
-[self-hosted runner](https://docs.github.com/actions/hosting-your-own-runners) on the same
-machine and change `runs-on` for the `sonarqube` job. Or you can expose port 9000 through a
-tunnel.
+**This project runs SonarQube on the local PC.** The `sonarqube` CI job runs on a
+[self-hosted runner](https://docs.github.com/actions/hosting-your-own-runners) container
+(`runner` service, Compose profile `runner`, label `capstan-sonar`) that sits on the same
+Compose network, so `SONAR_HOST_URL` is `http://sonarqube:9000`. See
+[NEXT-STEPS.md, step 3](NEXT-STEPS.md) for registering it. Fork pull requests are kept off
+that runner by an `if:` guard in the workflow.
 
 ## 2. Projects and Quality Gates
 
