@@ -8,17 +8,17 @@ kind: Kustomization
 namespace: capstan
 
 resources:
-  - configmap.yaml
-  - postgres.yaml
-  - redis.yaml
-  - migrate-job.yaml
-  - backend.yaml
-  - frontend.yaml
+- configmap.yaml
+- postgres.yaml
+- redis.yaml
+- migrate-job.yaml
+- backend.yaml
+- frontend.yaml
 
 images:
-  - name: capstan-backend
-    newName: docker.io/abip007/capstan-backend
-    newTag: initial
-  - name: capstan-frontend
-    newName: docker.io/abip007/capstan-frontend
-    newTag: initial
+- name: capstan-backend
+  newName: docker.io/abip007/capstan-backend
+  newTag: 2-5235963
+- name: capstan-frontend
+  newName: docker.io/abip007/capstan-frontend
+  newTag: 2-5235963
