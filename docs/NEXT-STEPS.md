@@ -134,7 +134,7 @@ If something fails:
   `scripts/create-secrets.sh` creates from `secrets.env`. They are **not** in Git.
 
 ```bash
-{ kubectl -n capstan describe configmap app-config
+kubectl -n capstan describe configmap app-config
   kubectl -n capstan describe secret postgres-credentials django-secrets; } | tee evidence/04-config/config.txt
 git check-ignore -v .env secrets.env sonarqube/.env      # proves they are gitignored
 ```

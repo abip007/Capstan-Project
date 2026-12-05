@@ -8,7 +8,7 @@ export default function App() {
   return (
     <div className="container">
       <header>
-        <h1>Result Portal</h1>
+        <h1>Result Portal v2</h1>
         <nav>
           <button
             className={tab === "student" ? "active" : ""}

@@ -196,7 +196,8 @@ jobs:
             for p in capstan-backend capstan-frontend; do
               s=$(curl -fsS -u "$SONAR_TOKEN:" "$SONAR_HOST_URL/api/qualitygates/project_status?projectKey=$p" \
                   | sed -n 's/.*"projectStatus":{"status":"\([A-Z_]*\)".*/\1/p')
-              echo "| [$p]($SONAR_HOST_URL/dashboard?id=$p) | ${s:-unknown} |"
+              # Link for the browser: SONAR_HOST_URL (sonarqube:9000) only resolves inside Docker.
+              echo "| [$p](http://localhost:9000/dashboard?id=$p) | ${s:-unknown} |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
