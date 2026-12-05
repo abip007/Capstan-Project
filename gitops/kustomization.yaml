@@ -18,7 +18,7 @@ resources:
 images:
 - name: capstan-backend
   newName: docker.io/abip007/capstan-backend
-  newTag: 2-5235963
+  newTag: 3-3a93b95
 - name: capstan-frontend
   newName: docker.io/abip007/capstan-frontend
-  newTag: 2-5235963
+  newTag: 3-3a93b95
