@@ -1,0 +1,48 @@
+Name:         app-config
+Namespace:    capstan
+Labels:       app.kubernetes.io/part-of=capstan
+Annotations:  argocd.argoproj.io/tracking-id: capstan:/ConfigMap:capstan/app-config
+
+Data
+====
+DJANGO_ALLOWED_HOSTS:
+----
+*
+
+DJANGO_CSRF_TRUSTED_ORIGINS:
+----
+http://localhost:8080,http://localhost:30080
+
+DJANGO_DEBUG:
+----
+false
+
+LOG_LEVEL:
+----
+INFO
+
+POSTGRES_DB:
+----
+results
+
+POSTGRES_HOST:
+----
+postgres.capstan.svc.cluster.local
+
+POSTGRES_PORT:
+----
+5432
+
+REDIS_URL:
+----
+redis://redis.capstan.svc.cluster.local:6379/0
+
+RESULT_CACHE_TTL:
+----
+300
+
+
+BinaryData
+====
+
+Events:  <none>

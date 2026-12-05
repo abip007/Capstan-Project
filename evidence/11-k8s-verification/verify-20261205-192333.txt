@@ -1,0 +1,104 @@
+
+################ 1. Workloads, Services, endpoints, PVCs (2026-12-05T13:23:33Z)
+$ kubectl -n capstan get statefulsets,deployments,pods -o wide
+NAME                        READY   AGE    CONTAINERS   IMAGES
+statefulset.apps/postgres   1/1     141m   postgres     postgres:16-alpine
+statefulset.apps/redis      1/1     141m   redis        redis:7-alpine
+
+NAME                       READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                                         SELECTOR
+deployment.apps/backend    2/2     2            2           16m   backend      docker.io/abip007/capstan-backend:2-5235963    app.kubernetes.io/name=backend
+deployment.apps/frontend   2/2     2            2           16m   frontend     docker.io/abip007/capstan-frontend:2-5235963   app.kubernetes.io/name=frontend
+
+NAME                            READY   STATUS      RESTARTS   AGE    IP            NODE                    NOMINATED NODE   READINESS GATES
+pod/backend-5b674f6c7c-2gdsd    1/1     Running     0          16m    10.244.0.18   desktop-control-plane   <none>           <none>
+pod/backend-5b674f6c7c-pn2m4    1/1     Running     0          16m    10.244.0.19   desktop-control-plane   <none>           <none>
+pod/backend-migrate-kjq52       0/1     Completed   0          17m    10.244.0.17   desktop-control-plane   <none>           <none>
+pod/frontend-5db896b58f-8794k   1/1     Running     0          16m    10.244.0.21   desktop-control-plane   <none>           <none>
+pod/frontend-5db896b58f-8plsn   1/1     Running     0          16m    10.244.0.20   desktop-control-plane   <none>           <none>
+pod/postgres-0                  1/1     Running     0          141m   10.244.0.15   desktop-control-plane   <none>           <none>
+pod/redis-0                     1/1     Running     0          141m   10.244.0.14   desktop-control-plane   <none>           <none>
+$ kubectl -n capstan get jobs
+NAME              STATUS     COMPLETIONS   DURATION   AGE
+backend-migrate   Complete   1/1           43s        17m
+$ kubectl -n capstan get services
+NAME       TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE
+backend    ClusterIP   10.96.3.207     <none>        8000/TCP       142m
+frontend   NodePort    10.96.158.162   <none>        80:30080/TCP   142m
+postgres   ClusterIP   None            <none>        5432/TCP       142m
+redis      ClusterIP   None            <none>        6379/TCP       142m
+$ kubectl -n capstan get endpoints
+Warning: v1 Endpoints is deprecated in v1.33+; use discovery.k8s.io/v1 EndpointSlice
+NAME       ENDPOINTS                           AGE
+backend    10.244.0.18:8000,10.244.0.19:8000   142m
+frontend   10.244.0.20:80,10.244.0.21:80       142m
+postgres   10.244.0.15:5432                    142m
+redis      10.244.0.14:6379                    142m
+$ kubectl -n capstan get pvc
+NAME              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+data-postgres-0   Bound    pvc-44889bd6-850d-4b4f-8a97-3cc3f518c0d7   1Gi        RWO            standard       <unset>                 141m
+data-redis-0      Bound    pvc-7c2fb4f3-7208-4884-9d5f-b99e42bb007e   1Gi        RWO            standard       <unset>                 141m
+$ kubectl get pv -o custom-columns=NAME:.metadata.name,CAPACITY:.spec.capacity.storage,STATUS:.status.phase,CLAIM:.spec.claimRef.name,STORAGECLASS:.spec.storageClassName
+NAME                                       CAPACITY   STATUS   CLAIM             STORAGECLASS
+pvc-44889bd6-850d-4b4f-8a97-3cc3f518c0d7   1Gi        Bound    data-postgres-0   standard
+pvc-7c2fb4f3-7208-4884-9d5f-b99e42bb007e   1Gi        Bound    data-redis-0      standard
+$ kubectl -n capstan wait --for=condition=Ready pod --all --timeout=180s --field-selector=status.phase!=Succeeded
+pod/backend-5b674f6c7c-2gdsd condition met
+pod/backend-5b674f6c7c-pn2m4 condition met
+pod/frontend-5db896b58f-8794k condition met
+pod/frontend-5db896b58f-8plsn condition met
+pod/postgres-0 condition met
+pod/redis-0 condition met
+Bound PVCs: 2 (expected 2: data-postgres-0, data-redis-0)
+Images:
+backend	docker.io/abip007/capstan-backend:2-5235963
+frontend	docker.io/abip007/capstan-frontend:2-5235963
+Redis persistence:
+appendonly	yes
+
+################ 2. Application through the frontend Service (port-forward :8081)
+== Smoke test against http://localhost:8081 (2026-12-05T13:23:36Z)
+-- 1. Frontend (nginx) is serving
+  PASS GET /healthz
+  PASS GET / returns the React app
+-- 2. Backend health through the frontend proxy (checks PostgreSQL + Redis)
+     {"status":"ok","database":"ok","redis":"ok"}
+  PASS database ok, redis ok
+-- 3. Teacher login
+  PASS token received (40 chars, value redacted)
+-- 4. Upload sample CSV (sample_results.csv)
+     {"created":0,"updated":9,"students_affected":3,"errors":[]}
+  PASS upload accepted
+-- 5. Look up STU001 twice
+     1st: source=database  name=Alice Rahman  total=255.00
+     2nd: source=cache
+  PASS 1st lookup served from database
+  PASS 2nd lookup served from Redis cache
+-- 6. Unknown student returns 404
+  PASS GET /api/results/NOPE999/ -> 404
+== All checks passed
+Backend logs (cache MISS/HIT):
+[pod/backend-5b674f6c7c-2gdsd/backend] cache HIT for STU001
+[pod/backend-5b674f6c7c-pn2m4/backend] cache MISS for STU001
+[pod/backend-5b674f6c7c-pn2m4/backend] cache HIT for STU001
+[pod/backend-5b674f6c7c-pn2m4/backend] cache MISS for STU001
+
+################ 3. Persistence: recreate the PostgreSQL and Redis pods
+Before: results_result rows=9   redis key=':1:result:STU001'   aof=yes
+$ kubectl -n capstan delete pod postgres-0 redis-0 --wait=true
+pod "postgres-0" deleted from capstan namespace
+pod "redis-0" deleted from capstan namespace
+$ kubectl -n capstan wait --for=condition=Ready pod/postgres-0 pod/redis-0 --timeout=300s
+pod/postgres-0 condition met
+pod/redis-0 condition met
+Pod UIDs  postgres-0: 1d5b1bdb-34e5-41d9-97cc-de30fd250eca -> 60a1d811-7367-47cc-879e-8a1e1ee22f29
+          redis-0:    9903c756-02d9-428a-8288-c5f9af85fbb6 -> 9883235d-d4ac-4f3f-a936-37f665a0236c
+After:  results_result rows=9   redis key=':1:result:STU001'
+$ kubectl -n capstan get pvc
+NAME              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+data-postgres-0   Bound    pvc-44889bd6-850d-4b4f-8a97-3cc3f518c0d7   1Gi        RWO            standard       <unset>                 142m
+data-redis-0      Bound    pvc-7c2fb4f3-7208-4884-9d5f-b99e42bb007e   1Gi        RWO            standard       <unset>                 142m
+PASS PostgreSQL data persisted
+PASS Redis cache entry persisted (AOF on PVC)
+Lookup after restart (should come from cache if the key survived):
+  source=cache{"status":"ok","database":"ok","redis":"ok"}
+== Verification finished

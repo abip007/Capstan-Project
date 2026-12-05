@@ -1,0 +1,21 @@
+e9a2d0a Rostam  Revert "deploy: capstan 3-3a93b95 [skip ci]"
+d292c8c Rostam  test: quality gate failure demo
+c5838e1 github-actions[bot]  deploy: capstan 3-3a93b95 [skip ci]
+3a93b95 Rostam  feat: show v2 in the header
+3a6b1b5 github-actions[bot]  deploy: capstan 2-5235963 [skip ci]
+5235963 Rostam  ci: local SonarQube with self-hosted runner; fix secret redaction
+c7bfd7b Rustom  docs: step-by-step next steps checklist
+f16986e Rustom  Capstan: 3-tier Result Publishing App on Kubernetes with CI, SonarQube and Argo CD GitOps
+
+e9a2d0a Revert "deploy: capstan 3-3a93b95 [skip ci]"
+
+ gitops/kustomization.yaml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+-  newTag: 3-3a93b95
++  newTag: 2-5235963
+-  newTag: 3-3a93b95
++  newTag: 2-5235963
+
+NAME       IMAGE
+backend    docker.io/abip007/capstan-backend:2-5235963
+frontend   docker.io/abip007/capstan-frontend:2-5235963

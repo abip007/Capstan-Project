@@ -1,0 +1,19 @@
+NAME      READY   UP-TO-DATE   AVAILABLE   AGE
+backend   2/2     2            2           57m
+
+NAME      TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)    AGE
+backend   ClusterIP   10.96.3.207   <none>        8000/TCP   3h2m
+
+NAME              STATUS     COMPLETIONS   DURATION   AGE
+backend-migrate   Complete   1/1           6s         8m4s
+
+    Image:      docker.io/abip007/capstan-backend:2-5235963
+    Readiness:  http-get http://:http/api/health/ delay=5s timeout=5s period=10s #success=1 #failure=3
+Applying database migrations...
+Operations to perform:
+  Apply all migrations: admin, auth, authtoken, contenttypes, results, sessions
+Running migrations:
+  No migrations to apply.
+Teacher account 'teacher' already exists.
+Starting: echo Migrations applied and teacher account ensured.
+Migrations applied and teacher account ensured.

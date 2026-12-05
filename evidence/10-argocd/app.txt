@@ -1,0 +1,6 @@
+NAME      SYNC STATUS   HEALTH STATUS   REVISION                                   PROJECT
+capstan   Synced        Healthy         e9a2d0a316c9112e57e15d1b46a353ec1cf4c4a6   capstan
+0  3a6b1b59d4a6bfac8fb95ad2fe5aff66c82a28ff  2026-12-05T13:06:15Z
+1  c5838e1badaf9ce087c1053fbae3174d3cc64e94  2026-12-05T13:32:23Z
+2  c5838e1badaf9ce087c1053fbae3174d3cc64e94  2026-12-05T13:36:10Z
+3  e9a2d0a316c9112e57e15d1b46a353ec1cf4c4a6  2026-12-05T13:56:05Z
